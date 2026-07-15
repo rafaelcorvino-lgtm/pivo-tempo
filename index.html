@@ -124,11 +124,8 @@
       <div><input type="number" id="cadMin" min="0" max="59" placeholder="Minutos" inputmode="numeric"></div>
     </div>
     <label>Centro do pivô</label>
-    <div class="row">
-      <button class="btn-outline" id="btnCentro" onclick="marcarCentroGPS()">📍 Usar GPS</button>
-      <button class="btn-amber" onclick="abrirPicker()">🖐️ Marcar no mapa</button>
-    </div>
-    <div class="hint">No mapa, arraste com os dedos até a mira ➕ ficar sobre o centro do pivô (a marca circular aparece no satélite) e confirme. Ou fique embaixo do ponto central e use o GPS, ou digite as coordenadas:</div>
+    <button class="btn-amber btn-full" onclick="abrirPicker()">🖐️ Marcar no mapa</button>
+    <div class="hint">Arraste o mapa com os dedos até a mira ➕ ficar sobre o centro do pivô (a marca circular aparece no satélite) e confirme. Ou digite as coordenadas:</div>
     <div class="row">
       <div><input type="number" id="cadLat" step="any" placeholder="Latitude" inputmode="decimal"></div>
       <div><input type="number" id="cadLon" step="any" placeholder="Longitude" inputmode="decimal"></div>
@@ -364,13 +361,6 @@ function marcarGPS(qual){
     setStatus('statusGPS',`Ponto ${qual} marcado (precisão ±${Math.round(p.acc)} m)`,'ok');
     desenhar(); calcular();
   }, 'statusGPS');
-}
-function marcarCentroGPS(){
-  pegarGPS(p => {
-    document.getElementById('cadLat').value = p.lat.toFixed(6);
-    document.getElementById('cadLon').value = p.lon.toFixed(6);
-    setStatus('statusCad',`Centro marcado (precisão ±${Math.round(p.acc)} m)`,'ok');
-  }, 'statusCad');
 }
 function setStatus(id,msg,cls){ const el=document.getElementById(id); el.textContent=msg; el.className='status '+(cls||''); }
 
