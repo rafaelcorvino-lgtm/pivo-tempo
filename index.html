@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Pivô Tempo — Corvino</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root{
+    --bg:#0d1512; --card:#16221c; --card2:#1c2b23; --border:#2a4033;
+    --green:#4caf50; --green-dark:#2e7d32; --amber:#ffb300; --red:#e53935;
+    --text:#e8f0ea; --muted:#8fa89a; --blue:#42a5f5;
+  }
+  *{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent}
+  body{background:var(--bg); color:var(--text); font-family:'Segoe UI',system-ui,sans-serif; min-height:100vh}
+  header{background:var(--card); padding:12px 16px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); position:sticky; top:0; z-index:1001}
+  header h1{font-size:1.1rem; font-weight:600}
+  header .ico{font-size:1.4rem}
+  .tabs{display:flex; background:var(--card); border-bottom:1px solid var(--border)}
+  .tab{flex:1; padding:12px 8px; text-align:center; color:var(--muted); font-weight:600; font-size:.95rem; cursor:pointer; border-bottom:3px solid transparent}
+  .tab.active{color:var(--green); border-bottom-color:var(--green)}
+  .page{display:none; padding:14px; max-width:640px; margin:0 auto}
+  .page.active{display:block}
+  .card{background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:14px}
+  .card h2{font-size:.95rem; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; margin-bottom:10px}
+  label{display:block; font-size:.85rem; color:var(--muted); margin:10px 0 4px}
+  input,select{width:100%; padding:12px; border-radius:8px; border:1px solid var(--border); background:var(--card2); color:var(--text); font-size:1.05rem}
+  input:focus,select:focus{outline:none; border-color:var(--green)}
+  .row{display:flex; gap:10px}
+  .row>*{flex:1}
+  button{padding:13px 14px; border:none; border-radius:10px; font-size:1rem; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px}
+  .btn-green{background:var(--green-dark); color:#fff}
+  .btn-outline{background:transparent; color:var(--green); border:1.5px solid var(--green-dark)}
+  .btn-amber{background:var(--amber); color:#1a1a00}
+  .btn-blue{background:#1565c0; color:#fff}
+  .btn-red{background:transparent; color:var(--red); border:1.5px solid var(--red); padding:8px 12px; font-size:.85rem}
+  .btn-full{width:100%; margin-top:10px}
+  .btn-done{background:var(--green) !important; color:#fff !important}
+  #map{height:300px; border-radius:12px; border:1px solid var(--border); margin-bottom:14px}
+  .pivo-item{display:flex; justify-content:space-between; align-items:center; padding:12px; background:var(--card2); border-radius:10px; margin-bottom:8px}
+  .pivo-item .nome{font-weight:600; font-size:1.05rem}
+  .pivo-item .info{font-size:.82rem; color:var(--muted); margin-top:2px}
+  .resultado{background:linear-gradient(135deg,#1b3a26,#16221c); border:1.5px solid var(--green-dark); border-radius:14px; padding:18px; text-align:center; margin-top:14px}
+  .resultado .tempo{font-size:2.6rem; font-weight:700; color:var(--green); line-height:1.1}
+  .resultado .eta{font-size:1.15rem; color:var(--amber); margin-top:6px}
+  .resultado .detalhe{font-size:.85rem; color:var(--muted); margin-top:8px}
+  .status{font-size:.85rem; color:var(--muted); margin-top:8px; min-height:1.2em}
+  .status.ok{color:var(--green)}
+  .status.err{color:var(--red)}
+  .badge{display:inline-block; padding:2px 10px; border-radius:20px; font-size:.78rem; font-weight:600; margin-left:6px}
+  .badge.set{background:var(--green-dark); color:#fff}
+  .badge.unset{background:#333; color:var(--muted)}
+  .sentido-wrap{display:flex; gap:10px; margin-top:4px}
+  .sentido-btn{flex:1; padding:12px; border-radius:10px; border:1.5px solid var(--border); background:var(--card2); color:var(--muted); font-size:1rem; font-weight:600}
+  .sentido-btn.active{border-color:var(--green); color:var(--green); background:#1b3a26}
+  .hint{font-size:.8rem; color:var(--muted); margin-top:6px; line-height:1.4}
+  .empty{text-align:center; color:var(--muted); padding:20px; font-size:.9rem}
+  .loc-btn{background:#fff; border:2px solid rgba(0,0,0,.3); border-radius:6px; width:38px; height:38px; font-size:20px; padding:0; cursor:pointer; display:flex; align-items:center; justify-content:center}
+</style>
+</head>
+<body>
+
+<header><span class="ico">💧</span><h1>Pivô Tempo — Ponto A → Ponto B</h1></header>
+
+<div class="tabs">
+  <div class="tab active" data-page="calc" onclick="showPage('calc')">⏱️ Calcular</div>
+  <div class="tab" data-page="pivos" onclick="showPage('pivos')">💧 Meus Pivôs</div>
+</div>
+
+<!-- ================= PÁGINA CALCULAR ================= -->
+<div class="page active" id="page-calc">
+  <div class="card">
+    <h2>1 · Pivô</h2>
+    <select id="selPivo" onchange="onSelectPivo()"></select>
+    <div class="hint" id="pivoInfo"></div>
+  </div>
+
+  <div id="map"></div>
+
+  <div class="card">
+    <h2>2 · Pontos <span class="hint" style="display:inline">(GPS ou toque no mapa)</span></h2>
+    <div class="row">
+      <button class="btn-blue" id="btnA" onclick="marcarGPS('A')">📍 Ponto A <span class="badge unset" id="badgeA">—</span></button>
+      <button class="btn-blue" id="btnB" onclick="marcarGPS('B')">🎯 Ponto B <span class="badge unset" id="badgeB">—</span></button>
+    </div>
+    <div class="status" id="statusGPS"></div>
+    <label>Sentido do pivô</label>
+    <div class="sentido-wrap">
+      <button class="sentido-btn active" id="btnHor" onclick="setSentido('horario')">🔃 Horário</button>
+      <button class="sentido-btn" id="btnAnti" onclick="setSentido('antihorario')">🔄 Anti-horário</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3 · Velocidade</h2>
+    <label>Percentual do percentímetro (%)</label>
+    <input type="number" id="inpPct" min="1" max="100" value="100" inputmode="numeric" oninput="calcular()">
+  </div>
+
+  <div class="resultado" id="resultado" style="display:none">
+    <div class="tempo" id="resTempo">—</div>
+    <div class="eta" id="resEta"></div>
+    <div class="detalhe" id="resDetalhe"></div>
+  </div>
+  <div class="empty" id="resVazio">Selecione o pivô, marque os pontos A e B e informe o percentual.</div>
+</div>
+
+<!-- ================= PÁGINA PIVÔS ================= -->
+<div class="page" id="page-pivos">
+  <div class="card">
+    <h2>Cadastrar pivô</h2>
+    <label>Nome do pivô</label>
+    <input type="text" id="cadNome" placeholder="Ex.: Pivô 3 — Fazenda Santa Fé">
+    <label>Tempo de uma volta completa a 100%</label>
+    <div class="row">
+      <div><input type="number" id="cadHoras" min="0" placeholder="Horas" inputmode="numeric"></div>
+      <div><input type="number" id="cadMin" min="0" max="59" placeholder="Minutos" inputmode="numeric"></div>
+    </div>
+    <label>Centro do pivô</label>
+    <button class="btn-outline btn-full" id="btnCentro" onclick="marcarCentroGPS()">📍 Marcar centro com GPS</button>
+    <div class="hint">Ou toque no mapa (aba Calcular) com o modo centro ativo — fique no ponto central do pivô e aperte o botão acima, ou digite as coordenadas:</div>
+    <div class="row">
+      <div><input type="number" id="cadLat" step="any" placeholder="Latitude" inputmode="decimal"></div>
+      <div><input type="number" id="cadLon" step="any" placeholder="Longitude" inputmode="decimal"></div>
+    </div>
+    <div class="status" id="statusCad"></div>
+    <button class="btn-green btn-full" onclick="salvarPivo()">💾 Salvar pivô</button>
+  </div>
+
+  <div class="card">
+    <h2>Pivôs cadastrados</h2>
+    <div id="listaPivos"></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* ============ ESTADO ============ */
+const LS_KEY = 'pivo_tempo_pivos';
+let pivos = JSON.parse(localStorage.getItem(LS_KEY) || '[]');
+let pontoA = null, pontoB = null;
+let sentido = 'horario';
+let editandoId = null;
+
+/* ============ MAPA ============ */
+const map = L.map('map', {zoomControl:true}).setView([-13.5, -55.9], 5);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+  maxZoom: 19, attribution: 'Esri World Imagery'
+}).addTo(map);
+
+// botão "minha posição" no mapa
+const locCtl = L.control({position:'topright'});
+locCtl.onAdd = () => {
+  const b = L.DomUtil.create('button','loc-btn');
+  b.innerHTML = '🧭'; b.title = 'Minha posição';
+  L.DomEvent.disableClickPropagation(b);
+  b.onclick = localizar;
+  return b;
+};
+locCtl.addTo(map);
+let mkEu=null, circEu=null;
+function localizar(){
+  pegarGPS(p => {
+    if (mkEu) map.removeLayer(mkEu);
+    if (circEu) map.removeLayer(circEu);
+    mkEu = L.marker([p.lat,p.lon],{icon:icone('🧍')}).addTo(map).bindTooltip('Você está aqui');
+    circEu = L.circle([p.lat,p.lon],{radius:p.acc, color:'#42a5f5', weight:1.5, fillOpacity:.15}).addTo(map);
+    map.setView([p.lat,p.lon], 16);
+    setStatus('statusGPS',`Posição encontrada (precisão ±${Math.round(p.acc)} m)`,'ok');
+  }, 'statusGPS');
+}
+
+let mkCentro=null, mkA=null, mkB=null, circPivo=null, arcLine=null;
+let proximoClique = 'A'; // alterna A/B nos toques do mapa
+
+function icone(emoji){
+  return L.divIcon({html:`<div style="font-size:26px; text-shadow:0 0 4px #000">${emoji}</div>`, className:'', iconSize:[30,30], iconAnchor:[15,26]});
+}
+
+map.on('click', e => {
+  const p = pivoSel();
+  if (!p) { setStatus('statusGPS','Cadastre e selecione um pivô primeiro.','err'); return; }
+  if (proximoClique === 'A') { pontoA = {lat:e.latlng.lat, lon:e.latlng.lng}; proximoClique='B'; }
+  else { pontoB = {lat:e.latlng.lat, lon:e.latlng.lng}; proximoClique='A'; }
+  desenhar(); calcular();
+});
+
+/* ============ GEOMETRIA ============ */
+function bearing(c, p){ // graus 0-360 do centro até o ponto
+  const φ1=c.lat*Math.PI/180, φ2=p.lat*Math.PI/180, Δλ=(p.lon-c.lon)*Math.PI/180;
+  const y=Math.sin(Δλ)*Math.cos(φ2);
+  const x=Math.cos(φ1)*Math.sin(φ2)-Math.sin(φ1)*Math.cos(φ2)*Math.cos(Δλ);
+  return (Math.atan2(y,x)*180/Math.PI+360)%360;
+}
+function distM(a, b){ // metros
+  const R=6371000, φ1=a.lat*Math.PI/180, φ2=b.lat*Math.PI/180;
+  const Δφ=(b.lat-a.lat)*Math.PI/180, Δλ=(b.lon-a.lon)*Math.PI/180;
+  const s=Math.sin(Δφ/2)**2+Math.cos(φ1)*Math.cos(φ2)*Math.sin(Δλ/2)**2;
+  return 2*R*Math.asin(Math.sqrt(s));
+}
+function destino(c, brg, dist){ // ponto a partir do centro, rumo e distância
+  const R=6371000, δ=dist/R, θ=brg*Math.PI/180;
+  const φ1=c.lat*Math.PI/180, λ1=c.lon*Math.PI/180;
+  const φ2=Math.asin(Math.sin(φ1)*Math.cos(δ)+Math.cos(φ1)*Math.sin(δ)*Math.cos(θ));
+  const λ2=λ1+Math.atan2(Math.sin(θ)*Math.sin(δ)*Math.cos(φ1), Math.cos(δ)-Math.sin(φ1)*Math.sin(φ2));
+  return [φ2*180/Math.PI, λ2*180/Math.PI];
+}
+function anguloVarrido(){
+  const p = pivoSel();
+  if (!p || !pontoA || !pontoB) return null;
+  const c = {lat:p.lat, lon:p.lon};
+  const bA = bearing(c, pontoA), bB = bearing(c, pontoB);
+  let horario = (bB - bA + 360) % 360;
+  return sentido === 'horario' ? horario : (360 - horario) % 360;
+}
+
+/* ============ CÁLCULO ============ */
+function calcular(){
+  const p = pivoSel();
+  const ang = anguloVarrido();
+  const pct = parseFloat(document.getElementById('inpPct').value);
+  const res = document.getElementById('resultado');
+  const vazio = document.getElementById('resVazio');
+  if (!p || ang === null || !pct || pct <= 0){ res.style.display='none'; vazio.style.display='block'; return; }
+
+  const minutos100 = p.voltaMin * (ang/360);      // minutos a 100%
+  const minutos = minutos100 * (100/pct);          // ajustado pelo %
+  const fim = new Date(Date.now() + minutos*60000);
+
+  document.getElementById('resTempo').textContent = fmtDur(minutos);
+  document.getElementById('resEta').textContent = '🏁 Termina ' + fmtEta(fim, minutos);
+  document.getElementById('resDetalhe').textContent =
+    `Ângulo: ${ang.toFixed(1)}° (${sentido==='horario'?'horário':'anti-horário'}) · ` +
+    `${pct}% · Volta completa a 100%: ${fmtDur(p.voltaMin)}`;
+  res.style.display='block'; vazio.style.display='none';
+}
+function fmtDur(min){
+  min = Math.round(min);
+  const d = Math.floor(min/1440), h = Math.floor((min%1440)/60), m = min%60;
+  if (d > 0) return `${d}d ${h}h ${String(m).padStart(2,'0')}min`;
+  if (h > 0) return `${h}h ${String(m).padStart(2,'0')}min`;
+  return `${m} min`;
+}
+function fmtEta(dt, min){
+  const hoje = new Date(); const dias = ['dom','seg','ter','qua','qui','sex','sáb'];
+  const hora = dt.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  if (dt.toDateString() === hoje.toDateString()) return `hoje às ${hora}`;
+  const amanha = new Date(hoje.getTime()+86400000);
+  if (dt.toDateString() === amanha.toDateString()) return `amanhã às ${hora}`;
+  return `${dias[dt.getDay()]} ${dt.getDate()}/${dt.getMonth()+1} às ${hora}`;
+}
+
+/* ============ DESENHO NO MAPA ============ */
+function desenhar(){
+  const p = pivoSel();
+  [mkCentro, mkA, mkB, circPivo, arcLine].forEach(l => l && map.removeLayer(l));
+  mkCentro=mkA=mkB=circPivo=arcLine=null;
+  if (!p) return;
+  const c = {lat:p.lat, lon:p.lon};
+  mkCentro = L.marker([c.lat,c.lon],{icon:icone('💧')}).addTo(map).bindTooltip(p.nome);
+
+  let raio = null;
+  if (pontoA){
+    raio = distM(c, pontoA);
+    mkA = L.marker([pontoA.lat,pontoA.lon],{icon:icone('📍')}).addTo(map).bindTooltip('Ponto A');
+    document.getElementById('badgeA').textContent='✓'; document.getElementById('badgeA').className='badge set';
+  } else { document.getElementById('badgeA').textContent='—'; document.getElementById('badgeA').className='badge unset'; }
+  if (pontoB){
+    mkB = L.marker([pontoB.lat,pontoB.lon],{icon:icone('🎯')}).addTo(map).bindTooltip('Ponto B');
+    document.getElementById('badgeB').textContent='✓'; document.getElementById('badgeB').className='badge set';
+  } else { document.getElementById('badgeB').textContent='—'; document.getElementById('badgeB').className='badge unset'; }
+
+  if (raio){
+    circPivo = L.circle([c.lat,c.lon],{radius:raio, color:'#4caf50', weight:1.5, fillOpacity:.06, dashArray:'6 6'}).addTo(map);
+  }
+  // arco A→B no sentido escolhido
+  if (pontoA && pontoB && raio){
+    const bA = bearing(c,pontoA), bB = bearing(c,pontoB);
+    let varrido = (bB - bA + 360) % 360;
+    if (sentido === 'antihorario') varrido = varrido - 360; // negativo = anti-horário
+    const passos = Math.max(8, Math.ceil(Math.abs(varrido)/4));
+    const pts = [];
+    for (let i=0;i<=passos;i++) pts.push(destino(c, (bA + varrido*i/passos + 360)%360, raio));
+    arcLine = L.polyline(pts,{color:'#ffb300', weight:4, opacity:.9}).addTo(map);
+    map.fitBounds(L.latLngBounds(pts).extend([c.lat,c.lon]).pad(0.2));
+  } else if (pontoA || pontoB){
+    const pts=[[c.lat,c.lon]]; if(pontoA)pts.push([pontoA.lat,pontoA.lon]); if(pontoB)pts.push([pontoB.lat,pontoB.lon]);
+    map.fitBounds(L.latLngBounds(pts).pad(0.3));
+  } else {
+    map.setView([c.lat,c.lon], 14);
+  }
+}
+
+/* ============ GPS ============ */
+function pegarGPS(cb, statusId){
+  if (!navigator.geolocation){ setStatus(statusId,'GPS não disponível neste navegador.','err'); return; }
+  setStatus(statusId,'⏳ Obtendo posição GPS…','');
+  navigator.geolocation.getCurrentPosition(
+    pos => cb({lat:pos.coords.latitude, lon:pos.coords.longitude, acc:pos.coords.accuracy}),
+    err => setStatus(statusId,'Erro no GPS: '+err.message+' (o GPS exige HTTPS ou localhost)','err'),
+    {enableHighAccuracy:true, timeout:15000, maximumAge:0}
+  );
+}
+function marcarGPS(qual){
+  if (!pivoSel()){ setStatus('statusGPS','Cadastre e selecione um pivô primeiro.','err'); return; }
+  pegarGPS(p => {
+    if (qual==='A') pontoA = p; else pontoB = p;
+    setStatus('statusGPS',`Ponto ${qual} marcado (precisão ±${Math.round(p.acc)} m)`,'ok');
+    desenhar(); calcular();
+  }, 'statusGPS');
+}
+function marcarCentroGPS(){
+  pegarGPS(p => {
+    document.getElementById('cadLat').value = p.lat.toFixed(6);
+    document.getElementById('cadLon').value = p.lon.toFixed(6);
+    setStatus('statusCad',`Centro marcado (precisão ±${Math.round(p.acc)} m)`,'ok');
+  }, 'statusCad');
+}
+function setStatus(id,msg,cls){ const el=document.getElementById(id); el.textContent=msg; el.className='status '+(cls||''); }
+
+/* ============ CADASTRO ============ */
+function salvarPivo(){
+  const nome = document.getElementById('cadNome').value.trim();
+  const h = parseInt(document.getElementById('cadHoras').value)||0;
+  const m = parseInt(document.getElementById('cadMin').value)||0;
+  const lat = parseFloat(document.getElementById('cadLat').value);
+  const lon = parseFloat(document.getElementById('cadLon').value);
+  if (!nome){ setStatus('statusCad','Informe o nome do pivô.','err'); return; }
+  if (h*60+m <= 0){ setStatus('statusCad','Informe o tempo da volta completa a 100%.','err'); return; }
+  if (isNaN(lat)||isNaN(lon)){ setStatus('statusCad','Marque ou digite o centro do pivô.','err'); return; }
+  if (editandoId){
+    const p = pivos.find(x=>x.id===editandoId);
+    Object.assign(p,{nome, voltaMin:h*60+m, lat, lon});
+    editandoId = null;
+  } else {
+    pivos.push({id:Date.now().toString(36), nome, voltaMin:h*60+m, lat, lon});
+  }
+  localStorage.setItem(LS_KEY, JSON.stringify(pivos));
+  ['cadNome','cadHoras','cadMin','cadLat','cadLon'].forEach(i=>document.getElementById(i).value='');
+  setStatus('statusCad','✅ Pivô salvo!','ok');
+  renderPivos(); renderSelect();
+}
+function editarPivo(id){
+  const p = pivos.find(x=>x.id===id); if(!p) return;
+  editandoId = id;
+  document.getElementById('cadNome').value = p.nome;
+  document.getElementById('cadHoras').value = Math.floor(p.voltaMin/60);
+  document.getElementById('cadMin').value = p.voltaMin%60;
+  document.getElementById('cadLat').value = p.lat;
+  document.getElementById('cadLon').value = p.lon;
+  setStatus('statusCad','Editando "'+p.nome+'" — altere e salve.','');
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+function removerPivo(id){
+  const p = pivos.find(x=>x.id===id);
+  if (!confirm('Remover o pivô "'+p.nome+'"?')) return;
+  pivos = pivos.filter(x=>x.id!==id);
+  localStorage.setItem(LS_KEY, JSON.stringify(pivos));
+  renderPivos(); renderSelect();
+}
+function renderPivos(){
+  const el = document.getElementById('listaPivos');
+  if (!pivos.length){ el.innerHTML='<div class="empty">Nenhum pivô cadastrado ainda.</div>'; return; }
+  el.innerHTML = pivos.map(p=>`
+    <div class="pivo-item">
+      <div>
+        <div class="nome">💧 ${p.nome}</div>
+        <div class="info">Volta a 100%: ${fmtDur(p.voltaMin)} · ${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</div>
+      </div>
+      <div style="display:flex; gap:6px">
+        <button class="btn-outline" style="padding:8px 12px; font-size:.85rem" onclick="editarPivo('${p.id}')">✏️</button>
+        <button class="btn-red" onclick="removerPivo('${p.id}')">🗑️</button>
+      </div>
+    </div>`).join('');
+}
+function renderSelect(){
+  const sel = document.getElementById('selPivo');
+  sel.innerHTML = pivos.length
+    ? '<option value="">— selecione —</option>' + pivos.map(p=>`<option value="${p.id}">💧 ${p.nome}</option>`).join('')
+    : '<option value="">Nenhum pivô cadastrado — vá em "Meus Pivôs"</option>';
+}
+function pivoSel(){ return pivos.find(p=>p.id===document.getElementById('selPivo').value) || null; }
+function onSelectPivo(){
+  pontoA = pontoB = null; proximoClique='A';
+  const p = pivoSel();
+  document.getElementById('pivoInfo').textContent = p ? `Volta completa a 100%: ${fmtDur(p.voltaMin)}` : '';
+  setStatus('statusGPS','');
+  desenhar(); calcular();
+}
+
+/* ============ UI ============ */
+function showPage(id){
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.getElementById('page-'+id).classList.add('active');
+  document.querySelector(`.tab[data-page="${id}"]`).classList.add('active');
+  if (id==='calc') setTimeout(()=>map.invalidateSize(),100);
+}
+function setSentido(s){
+  sentido = s;
+  document.getElementById('btnHor').classList.toggle('active', s==='horario');
+  document.getElementById('btnAnti').classList.toggle('active', s==='antihorario');
+  desenhar(); calcular();
+}
+
+renderPivos(); renderSelect();
+</script>
+</body>
+</html>
