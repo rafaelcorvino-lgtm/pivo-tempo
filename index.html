@@ -86,6 +86,7 @@
 
   <div class="card">
     <h2>2 · Pontos <span class="hint" style="display:inline">(GPS ou toque no mapa)</span></h2>
+    <div class="status" id="gpsLive">🛰️ GPS: aguardando sinal…</div>
     <div class="row">
       <button class="btn-blue" id="btnA" onclick="marcarGPS('A')">📍 Ponto A <span class="badge unset" id="badgeA">—</span></button>
       <button class="btn-blue" id="btnB" onclick="marcarGPS('B')">🎯 Ponto B <span class="badge unset" id="badgeB">—</span></button>
@@ -125,11 +126,8 @@
     </div>
     <label>Centro do pivô</label>
     <button class="btn-amber btn-full" onclick="abrirPicker()">🖐️ Marcar no mapa</button>
-    <div class="hint">Arraste o mapa com os dedos até a mira ➕ ficar sobre o centro do pivô (a marca circular aparece no satélite) e confirme. Ou digite as coordenadas:</div>
-    <div class="row">
-      <div><input type="number" id="cadLat" step="any" placeholder="Latitude" inputmode="decimal"></div>
-      <div><input type="number" id="cadLon" step="any" placeholder="Longitude" inputmode="decimal"></div>
-    </div>
+    <div class="hint">Arraste o mapa com os dedos até a mira ➕ ficar sobre o centro do pivô (a marca circular aparece no satélite) e confirme.</div>
+    <div class="hint" id="centroDisplay" style="color:var(--amber)">Centro ainda não marcado</div>
     <div class="status" id="statusCad"></div>
     <button class="btn-green btn-full" onclick="salvarPivo()">💾 Salvar pivô</button>
   </div>
@@ -177,15 +175,41 @@ locCtl.onAdd = () => {
 };
 locCtl.addTo(map);
 let mkEu=null, circEu=null;
+
+/* ============ GPS CONTÍNUO (atualização em tempo real) ============ */
+let posAtual = null, watchId = null;
+function iniciarGPS(){
+  if (!navigator.geolocation || watchId !== null) return;
+  watchId = navigator.geolocation.watchPosition(p => {
+    posAtual = {lat:p.coords.latitude, lon:p.coords.longitude, acc:p.coords.accuracy, ts:Date.now()};
+    const el = document.getElementById('gpsLive');
+    el.textContent = `🛰️ GPS ativo · precisão ±${Math.round(posAtual.acc)} m`;
+    el.className = 'status ok';
+    atualizarEu(false);
+  }, err => {
+    const el = document.getElementById('gpsLive');
+    el.textContent = '🛰️ GPS indisponível: ' + err.message + ' (exige HTTPS e permissão de localização)';
+    el.className = 'status err';
+  }, {enableHighAccuracy:true, maximumAge:0, timeout:20000});
+}
+function atualizarEu(centrar){
+  if (!posAtual) return;
+  const ll = [posAtual.lat, posAtual.lon];
+  if (!mkEu){
+    mkEu = L.marker(ll,{icon:icone('🧍')}).addTo(map).bindTooltip('Você está aqui');
+    circEu = L.circle(ll,{radius:posAtual.acc, color:'#42a5f5', weight:1.5, fillOpacity:.15}).addTo(map);
+  } else {
+    mkEu.setLatLng(ll); circEu.setLatLng(ll); circEu.setRadius(posAtual.acc);
+  }
+  if (centrar) map.setView(ll, Math.max(map.getZoom(), 16));
+}
+function posFresca(){ return posAtual && (Date.now() - posAtual.ts) < 10000 ? posAtual : null; }
 function localizar(){
-  pegarGPS(p => {
-    if (mkEu) map.removeLayer(mkEu);
-    if (circEu) map.removeLayer(circEu);
-    mkEu = L.marker([p.lat,p.lon],{icon:icone('🧍')}).addTo(map).bindTooltip('Você está aqui');
-    circEu = L.circle([p.lat,p.lon],{radius:p.acc, color:'#42a5f5', weight:1.5, fillOpacity:.15}).addTo(map);
-    map.setView([p.lat,p.lon], 16);
-    setStatus('statusGPS',`Posição encontrada (precisão ±${Math.round(p.acc)} m)`,'ok');
-  }, 'statusGPS');
+  const p = posFresca();
+  if (p){ atualizarEu(true); setStatus('statusGPS',`Posição atual (precisão ±${Math.round(p.acc)} m)`,'ok'); return; }
+  iniciarGPS();
+  pegarGPS(q => { posAtual = {...q, ts:Date.now()}; atualizarEu(true);
+    setStatus('statusGPS',`Posição encontrada (precisão ±${Math.round(q.acc)} m)`,'ok'); }, 'statusGPS');
 }
 
 /* ============ SELETOR DE PONTO (marcar centro com os dedos) ============ */
@@ -202,23 +226,32 @@ function abrirPicker(){
       const b = L.DomUtil.create('button','loc-btn');
       b.innerHTML = '🧭'; b.title = 'Minha posição';
       L.DomEvent.disableClickPropagation(b);
-      b.onclick = () => pegarGPS(p => pickerMap.setView([p.lat,p.lon], 16), 'statusCad');
+      b.onclick = () => {
+        const p = posFresca();
+        if (p) pickerMap.setView([p.lat,p.lon], 16);
+        else { iniciarGPS(); pegarGPS(q => pickerMap.setView([q.lat,q.lon], 16), 'statusCad'); }
+      };
       return b;
     };
     ctl.addTo(pickerMap);
   }
-  // posição inicial: coordenadas já digitadas > centro do mapa principal
-  const lat = parseFloat(document.getElementById('cadLat').value);
-  const lon = parseFloat(document.getElementById('cadLon').value);
-  if (!isNaN(lat) && !isNaN(lon)) pickerMap.setView([lat,lon], 15);
+  // posição inicial: centro já marcado > posição atual > centro do mapa principal
+  if (centroSel) pickerMap.setView([centroSel.lat, centroSel.lon], 15);
+  else if (posAtual) pickerMap.setView([posAtual.lat, posAtual.lon], 14);
   else pickerMap.setView(map.getCenter(), Math.max(map.getZoom(), 5));
   setTimeout(()=>pickerMap.invalidateSize(), 100);
 }
 function fecharPicker(){ document.getElementById('picker').style.display = 'none'; }
+let centroSel = null;
+function mostrarCentro(){
+  const el = document.getElementById('centroDisplay');
+  if (centroSel){ el.textContent = `✅ Centro: ${centroSel.lat.toFixed(6)}, ${centroSel.lon.toFixed(6)}`; el.style.color = 'var(--green)'; }
+  else { el.textContent = 'Centro ainda não marcado'; el.style.color = 'var(--amber)'; }
+}
 function confirmarPicker(){
   const c = pickerMap.getCenter();
-  document.getElementById('cadLat').value = c.lat.toFixed(6);
-  document.getElementById('cadLon').value = c.lng.toFixed(6);
+  centroSel = {lat:c.lat, lon:c.lng};
+  mostrarCentro();
   fecharPicker();
   setStatus('statusCad','✅ Centro marcado no mapa. Preencha o resto e salve.','ok');
 }
@@ -356,11 +389,15 @@ function pegarGPS(cb, statusId){
 }
 function marcarGPS(qual){
   if (!pivoSel()){ setStatus('statusGPS','Cadastre e selecione um pivô primeiro.','err'); return; }
-  pegarGPS(p => {
-    if (qual==='A') pontoA = p; else pontoB = p;
-    setStatus('statusGPS',`Ponto ${qual} marcado (precisão ±${Math.round(p.acc)} m)`,'ok');
-    desenhar(); calcular();
-  }, 'statusGPS');
+  const p = posFresca();
+  if (p){ aplicarPonto(qual, p); return; } // instantâneo: usa a posição já rastreada
+  iniciarGPS();
+  pegarGPS(q => { posAtual = {...q, ts:Date.now()}; aplicarPonto(qual, q); }, 'statusGPS');
+}
+function aplicarPonto(qual, p){
+  if (qual==='A') pontoA = {lat:p.lat, lon:p.lon}; else pontoB = {lat:p.lat, lon:p.lon};
+  setStatus('statusGPS',`Ponto ${qual} marcado (precisão ±${Math.round(p.acc)} m)`,'ok');
+  desenhar(); calcular();
 }
 function setStatus(id,msg,cls){ const el=document.getElementById(id); el.textContent=msg; el.className='status '+(cls||''); }
 
@@ -369,11 +406,10 @@ function salvarPivo(){
   const nome = document.getElementById('cadNome').value.trim();
   const h = parseInt(document.getElementById('cadHoras').value)||0;
   const m = parseInt(document.getElementById('cadMin').value)||0;
-  const lat = parseFloat(document.getElementById('cadLat').value);
-  const lon = parseFloat(document.getElementById('cadLon').value);
   if (!nome){ setStatus('statusCad','Informe o nome do pivô.','err'); return; }
   if (h*60+m <= 0){ setStatus('statusCad','Informe o tempo da volta completa a 100%.','err'); return; }
-  if (isNaN(lat)||isNaN(lon)){ setStatus('statusCad','Marque ou digite o centro do pivô.','err'); return; }
+  if (!centroSel){ setStatus('statusCad','Marque o centro do pivô no mapa.','err'); return; }
+  const lat = centroSel.lat, lon = centroSel.lon;
   if (editandoId){
     const p = pivos.find(x=>x.id===editandoId);
     Object.assign(p,{nome, voltaMin:h*60+m, lat, lon});
@@ -382,7 +418,8 @@ function salvarPivo(){
     pivos.push({id:Date.now().toString(36), nome, voltaMin:h*60+m, lat, lon});
   }
   localStorage.setItem(LS_KEY, JSON.stringify(pivos));
-  ['cadNome','cadHoras','cadMin','cadLat','cadLon'].forEach(i=>document.getElementById(i).value='');
+  ['cadNome','cadHoras','cadMin'].forEach(i=>document.getElementById(i).value='');
+  centroSel = null; mostrarCentro();
   setStatus('statusCad','✅ Pivô salvo!','ok');
   renderPivos(); renderSelect();
 }
@@ -392,8 +429,7 @@ function editarPivo(id){
   document.getElementById('cadNome').value = p.nome;
   document.getElementById('cadHoras').value = Math.floor(p.voltaMin/60);
   document.getElementById('cadMin').value = p.voltaMin%60;
-  document.getElementById('cadLat').value = p.lat;
-  document.getElementById('cadLon').value = p.lon;
+  centroSel = {lat:p.lat, lon:p.lon}; mostrarCentro();
   setStatus('statusCad','Editando "'+p.nome+'" — altere e salve.','');
   window.scrollTo({top:0, behavior:'smooth'});
 }
@@ -450,6 +486,7 @@ function setSentido(s){
 }
 
 renderPivos(); renderSelect();
+iniciarGPS(); // rastreio contínuo desde a abertura: marcar A/B é instantâneo
 </script>
 </body>
 </html>
