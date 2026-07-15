@@ -56,6 +56,13 @@
   .hint{font-size:.8rem; color:var(--muted); margin-top:6px; line-height:1.4}
   .empty{text-align:center; color:var(--muted); padding:20px; font-size:.9rem}
   .loc-btn{background:#fff; border:2px solid rgba(0,0,0,.3); border-radius:6px; width:38px; height:38px; font-size:20px; padding:0; cursor:pointer; display:flex; align-items:center; justify-content:center}
+  /* seletor de ponto em tela cheia */
+  #picker{display:none; position:fixed; inset:0; z-index:2000; background:var(--bg)}
+  #pickerMap{position:absolute; left:0; right:0; top:0; bottom:76px}
+  .crosshair{position:absolute; left:50%; top:calc((100% - 76px)/2); transform:translate(-50%,-50%); z-index:2001; pointer-events:none; font-size:34px; color:#ff3d00; text-shadow:0 0 6px #000, 0 0 2px #fff; line-height:1}
+  .picker-bar{position:absolute; left:0; right:0; bottom:0; height:76px; background:var(--card); border-top:1px solid var(--border); display:flex; gap:10px; align-items:center; padding:0 14px; z-index:2001}
+  .picker-bar button{flex:1}
+  .picker-title{position:absolute; top:10px; left:50%; transform:translateX(-50%); z-index:2001; background:rgba(13,21,18,.85); color:var(--text); padding:8px 16px; border-radius:20px; font-size:.9rem; pointer-events:none; white-space:nowrap}
 </style>
 </head>
 <body>
@@ -117,8 +124,11 @@
       <div><input type="number" id="cadMin" min="0" max="59" placeholder="Minutos" inputmode="numeric"></div>
     </div>
     <label>Centro do pivô</label>
-    <button class="btn-outline btn-full" id="btnCentro" onclick="marcarCentroGPS()">📍 Marcar centro com GPS</button>
-    <div class="hint">Ou toque no mapa (aba Calcular) com o modo centro ativo — fique no ponto central do pivô e aperte o botão acima, ou digite as coordenadas:</div>
+    <div class="row">
+      <button class="btn-outline" id="btnCentro" onclick="marcarCentroGPS()">📍 Usar GPS</button>
+      <button class="btn-amber" onclick="abrirPicker()">🖐️ Marcar no mapa</button>
+    </div>
+    <div class="hint">No mapa, arraste com os dedos até a mira ➕ ficar sobre o centro do pivô (a marca circular aparece no satélite) e confirme. Ou fique embaixo do ponto central e use o GPS, ou digite as coordenadas:</div>
     <div class="row">
       <div><input type="number" id="cadLat" step="any" placeholder="Latitude" inputmode="decimal"></div>
       <div><input type="number" id="cadLon" step="any" placeholder="Longitude" inputmode="decimal"></div>
@@ -130,6 +140,17 @@
   <div class="card">
     <h2>Pivôs cadastrados</h2>
     <div id="listaPivos"></div>
+  </div>
+</div>
+
+<!-- ================= SELETOR DE PONTO (tela cheia) ================= -->
+<div id="picker">
+  <div id="pickerMap"></div>
+  <div class="picker-title">🖐️ Arraste até a mira ficar no centro do pivô</div>
+  <div class="crosshair">➕</div>
+  <div class="picker-bar">
+    <button class="btn-outline" onclick="fecharPicker()">✖ Cancelar</button>
+    <button class="btn-green" onclick="confirmarPicker()">✅ Usar este ponto</button>
   </div>
 </div>
 
@@ -168,6 +189,41 @@ function localizar(){
     map.setView([p.lat,p.lon], 16);
     setStatus('statusGPS',`Posição encontrada (precisão ±${Math.round(p.acc)} m)`,'ok');
   }, 'statusGPS');
+}
+
+/* ============ SELETOR DE PONTO (marcar centro com os dedos) ============ */
+let pickerMap = null;
+function abrirPicker(){
+  document.getElementById('picker').style.display = 'block';
+  if (!pickerMap){
+    pickerMap = L.map('pickerMap', {zoomControl:true});
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19, attribution: 'Esri World Imagery'
+    }).addTo(pickerMap);
+    const ctl = L.control({position:'topright'});
+    ctl.onAdd = () => {
+      const b = L.DomUtil.create('button','loc-btn');
+      b.innerHTML = '🧭'; b.title = 'Minha posição';
+      L.DomEvent.disableClickPropagation(b);
+      b.onclick = () => pegarGPS(p => pickerMap.setView([p.lat,p.lon], 16), 'statusCad');
+      return b;
+    };
+    ctl.addTo(pickerMap);
+  }
+  // posição inicial: coordenadas já digitadas > centro do mapa principal
+  const lat = parseFloat(document.getElementById('cadLat').value);
+  const lon = parseFloat(document.getElementById('cadLon').value);
+  if (!isNaN(lat) && !isNaN(lon)) pickerMap.setView([lat,lon], 15);
+  else pickerMap.setView(map.getCenter(), Math.max(map.getZoom(), 5));
+  setTimeout(()=>pickerMap.invalidateSize(), 100);
+}
+function fecharPicker(){ document.getElementById('picker').style.display = 'none'; }
+function confirmarPicker(){
+  const c = pickerMap.getCenter();
+  document.getElementById('cadLat').value = c.lat.toFixed(6);
+  document.getElementById('cadLon').value = c.lng.toFixed(6);
+  fecharPicker();
+  setStatus('statusCad','✅ Centro marcado no mapa. Preencha o resto e salve.','ok');
 }
 
 let mkCentro=null, mkA=null, mkB=null, circPivo=null, arcLine=null;
